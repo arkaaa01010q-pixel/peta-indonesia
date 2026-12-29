@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Indonesia Route Planner</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <aside class="route-panel">
+        <h1>Find Route</h1>
+        <label for="fromInput">From pinpoint</label>
+        <input id="fromInput" type="text" placeholder="Exact pinpoint name">
+
+        <label for="toInput">To pinpoint</label>
+        <input id="toInput" type="text" placeholder="Exact pinpoint name">
+
+        <label for="sortBy">Sort by</label>
+        <select id="sortBy">
+            <option value="duration">Fastest duration</option>
+            <option value="cost">Cheapest cost</option>
+        </select>
+
+        <button id="searchBtn" type="button" disabled>Search Route</button>
+        <div id="routeResults" class="route-results"></div>
+    </aside>
+
+    <main class="map-area">
+        <div id="mapStage" class="map-stage">
+            <canvas id="canvas"></canvas>
+            <div id="labelLayer" class="label-layer"></div>
+        </div>
+    </main>
+
+    <div id="pinModal" class="modal hidden">
+        <form id="pinForm" class="modal-card">
+            <div class="modal-head">
+                <h2>Add Pinpoint</h2>
+                <button type="button" id="closePinBtn" class="modal-close" aria-label="Close">×</button>
+            </div>
+            <label for="pinNameInput">Location name</label>
+            <input id="pinNameInput" type="text" required maxlength="50" autocomplete="off">
+            <div class="modal-actions">
+                <button type="button" id="cancelPinBtn" class="ghost">Cancel</button>
+                <button type="submit">Enter</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="connectModal" class="modal hidden">
+        <form id="connectForm" class="modal-card">
+            <div class="modal-head">
+                <h2>Connect Pinpoints</h2>
+                <button type="button" id="closeConnectBtn" class="modal-close" aria-label="Close">×</button>
+            </div>
+            <p id="connectInfo" class="hint"></p>
+
+            <label for="distanceInput">Distance (km)</label>
+            <input id="distanceInput" type="number" min="1" required>
+
+            <label for="modeInput">Transportation mode</label>
+            <select id="modeInput" required>
+                <option value="Train">Train</option>
+                <option value="Bus">Bus</option>
+                <option value="Airplane">Airplane</option>
+            </select>
+
+            <div class="modal-actions">
+                <button type="button" id="cancelConnectBtn" class="ghost">Cancel</button>
+                <button type="submit">Save</button>
+            </div>
+        </form>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
