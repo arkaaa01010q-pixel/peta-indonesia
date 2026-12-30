@@ -3,12 +3,13 @@ const ctx = canvas.getContext("2d");
 const mapStage = document.getElementById("mapStage");
 
 const STROGE_KEY = "indonesia-map-planner-v1";
-const labelLayar = document.getElementById("labelLayar");
+const labelLayar = document.getElementById("labelLayer");
 
 const pinModal = document.getElementById("pinModal");
-const pinFrom = document.getElementById("pinFrom");
+const pinFrom = document.getElementById("pinForm");
 const pinNameInput = document.getElementById("pinNameInput");
 const cancelPinBtn = document.getElementById("cancelPinBtn");
+const closePinBtn = document.getElementById("closePinBtn")
 
 const mapImage = new Image();
 mapImage.src = "indonesia.svg";
@@ -33,6 +34,7 @@ const stage = {
     pins : [],
     connection : [],
     peddingPinMapPos : null,
+    connectFromPinId : null,
 }
 
 
@@ -72,7 +74,9 @@ function render(){  //menggambar ulang peta
     const drawH = mapImage.height * stage.view.scale;
 
     ctx.drawImage(mapImage,stage.view.offsetX , stage.view.offsetY , drawW ,drawH);
-    clamViewOffice();
+    clamViewOffice()
+    darwPin();
+    rendersLabel();
 }
 
 function clamViewOffice(){
@@ -123,8 +127,8 @@ function loadState(){
         const raw = localStorage.getItem(STROGE_KEY);
         if(!raw)return;
         const parsed = JSON.parse(raw);
-        if(Array.isArray(parsed.pins)) stage.pins;
-        if(Array.isArray(parsed.connection)) stage.connection
+        if(Array.isArray(parsed.pins)) stage.pins = parsed.pins;
+        if(Array.isArray(parsed.connection)) stage.connection = parsed.connection
     }catch(error){
         console.warn("failed to error",error);
     }
@@ -162,6 +166,70 @@ function openPinModel(mapPossition){
     if(pinModal) pinModal.classList.remove("hidden");
     if(pinNameInput) pinNameInput.focus();
 }
+function addPin(name,position){
+    const norma = name.trim();
+    if(!norma) return;
+    if(stage.pins.some((pin)=>pin.name === norma)){
+        alert("nama sudah digunakan");
+        return;
+    }
+    stage.pins.push({
+        id : uid("pin"),
+        name : norma,
+        x : position.x,
+        y : position.y
+    });
+    saveState();
+    render();
+}
+
+function rendersLabel(e){
+    if(!labelLayar)return;
+    labelLayar.innerHTML = "";
+
+    stage.pins.forEach((pin)=>{
+        const point = mapToScreen(pin.x , pin.y);
+
+        const label = document.createElement("div");
+        label.className = "pin-label";
+
+        if(stage.connectFromPinId === pin.id){
+            label.classList.add("connecting")
+        };
+        label.style.left = `${point.x + 12}px`;
+        label.style.top = `${point.y - 40}px`;
+
+        const name = document.createElement("span");
+        name.className  = 'pin-name';
+        name.textContent = pin.name;
+
+        const connectButton = document.createElement("button");
+        connectButton.type = "button";
+        connectButton.className = "label-btn";
+        connectButton.title = "Connect";
+        connectButton.textContent = "<>";
+        connectButton.addEventListener("click",(e)=>{
+            e.stopPropagation();
+
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "label-btn delete";
+        deleteButton.title = "Delete-point";
+        deleteButton.textContent = "Del";
+        deleteButton.addEventListener("click",(e)=>{
+            e.stopPropagation();
+            deletePin(pin.id)
+        });
+
+        label.appendChild(name);
+        label.appendChild(connectButton);
+        label.appendChild(deleteButton);
+        labelLayar.appendChild(label);
+    })
+
+}
 
 //mengenai canvas dobelClik
 function handleDoubleClik(e){
@@ -178,6 +246,21 @@ function closeBtn(){
     if(pinModal) pinModal.classList.add("hidden");
     stage.peddingPinMapPos = null;
 }
+
+//fungsi delete
+function deletePin(pinId){
+    stage.pins = stage.pins.filter((pin)=>pin.id !== pinId);
+    stage.connection = stage.connection.filter((con)=>{
+        return con.fromPinId !== pinId && con.toPinId !== pinId
+    });
+    if(stage.connectFromPinId === pinId){
+        stage.connectFromPinId = null
+    }
+    saveState();
+    render();
+}
+
+
 
 
 
@@ -242,20 +325,39 @@ function setupEvent(){
         e.preventDefault();
         handleDoubleClik(e);
     });
+    if(pinFrom){
+        pinFrom.addEventListener("submit",(e)=>{
+            e.preventDefault();
+            if(!stage.peddingPinMapPos) return;
+            addPin(pinNameInput.value ,stage.peddingPinMapPos);
+            closeBtn();            
+        })
+    }
+
     if(cancelPinBtn){
         cancelPinBtn.addEventListener("click",closeBtn);
     };
+    if(closePinBtn){
+        closePinBtn.addEventListener("click",closeBtn)
+    }
 }
 
 function init(){
+    loadState();
     setupEvent();
     Promise.all([
+        new Promise((resolve)=>{
+            if(pinImage.complete) resolve();
+            pinImage.onload = resolve
+        }), 
         new Promise((resolve)=>{
             if(mapImage.complete)resolve();
             mapImage.onload = resolve;
         })
     ]).then(()=>{
         resizeCanavs();
+        stage.pointer.canvasX = canvas.width / 2;
+        stage.pointer.canvasY = canvas.height /2;
         render();
     })
 }
