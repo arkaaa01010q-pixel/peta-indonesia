@@ -421,6 +421,19 @@ function closeConnetionModel(){
     rendersLabel();
 }
 
+//
+function findPinNearScreen(screenX ,screenY){
+    const radius = 18;
+    for(let i = stage.pins.length -1; i >= 0; i -=1){
+        const pin = stage.pins[i];
+        const point = mapToScreen(pin.x ,pin.y);
+        if(Math.hypot(screenX - point.x , screenY - point.y) <= radius){
+            return pin
+        }
+    }
+    return null;
+}
+
 
 
 
@@ -430,6 +443,17 @@ function closeConnetionModel(){
 ///////////////////////////////////////////////////////////////////////////////////
 function setupEvent(){
     window.addEventListener("resize",resizeCanavs);
+
+    canvas.addEventListener("click",(e)=>{
+        if(!stage.connectFromPinId) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY  - rect.top;
+        const targetPin = findPinNearScreen(x,y);
+        if(targetPin && targetPin.id !== stage.connectFromPinId){
+            openConnectModel(stage.connectFromPinId ,targetPin.id)
+        }
+    })
 
     canvas.addEventListener("wheel",(e)=>{
         if(!e.ctrlKey) return;
