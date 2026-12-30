@@ -23,7 +23,13 @@ const pinModal = document.getElementById("pinModal");
 const pinFrom = document.getElementById("pinForm");
 const pinNameInput = document.getElementById("pinNameInput");
 const cancelPinBtn = document.getElementById("cancelPinBtn");
-const closePinBtn = document.getElementById("closePinBtn")
+const closePinBtn = document.getElementById("closePinBtn");
+
+const routeFromInput = document.getElementById("fromInput");
+const routeToInput = document.getElementById("toInput");
+const routeSortSelect = document.getElementById("sortBy");
+const routeSearcBtn = document.getElementById("searchBtn");
+const routeResults = document.getElementById("routeResults");
 
 const mapImage = new Image();
 mapImage.src = "indonesia.svg";
@@ -438,6 +444,166 @@ function findPinNearScreen(screenX ,screenY){
 
 
 
+/////////////////////////////////////////////////////////////
+
+//4.
+
+//mengubah angka menjadi format maata uaang
+function formatRupiah(amount){
+    return new Intl.NumberFormat("id-ID",{
+        style : "currency",
+        currency : "IDR",
+        maximumFractionDigits :0
+    }).format(amount);
+}
+
+//mengubah durasi jam
+function formatDuration(hours){
+    const totalMinute = Math.round(hours * 60);
+    const h = Math.floor(totalMinute / 60);
+    const m = totalMinute % 60;
+    if(h === 0) return `${m}m`;
+    return `${h}h ${m}m`;
+}
+
+function updateRouteValidation(){
+    if(!routeFromInput || !routeToInput || !routeSearcBtn)return;
+    const name = new Set(stage.pins.map((p)=>p.name));
+    const fromVal = routeFromInput.value.trim();
+    const toVal = routeToInput.value.trim();
+    routeSearcBtn.disabled = !(name.has(fromVal) && name.has(toVal) && fromVal !== toVal)
+}
+
+function clearRouteList(){
+    if(routeResults) routeResults.innerHTML = "";
+    stage.activeRouteConnectionIds = [];
+}
+
+function buildRouteGraph() {
+    const graph = new Map();
+    stage.pins.forEach((p) => graph.set(p.id, [])); // Siapkan daftar tetangga tiap pin
+
+    stage.connection.forEach((con) => {
+        const meta = TRANSPORT[con.mode] || TRANSPORT.Train; // Ambil data speed & costPerKm moda
+        const edge = {
+            connectionId: con.id,
+            from: con.fromPinId,
+            to: con.toPinId,
+            mode: con.mode,
+            distanceKm: con.distanceKm,
+            durationH: con.distanceKm / meta.speed,         // Rumus waktu tempuh: jarak / kecepatan
+            cost: con.distanceKm * meta.costPerKm            // Rumus biaya: jarak * tarif per km
+        };
+
+        if (graph.has(con.fromPinId)) graph.get(con.fromPinId).push(edge); // Arah maju
+        if (graph.has(con.toPinId)) {
+            graph.get(con.toPinId).push({                                 // Arah balik (dua arah)
+                ...edge,
+                from: con.toPinId,
+                to: con.fromPinId
+            });
+        }
+    });
+
+    return graph;
+}
+
+function computeRoutes(fromName, toName) {
+    const startPin = stage.pins.find((p) => p.name === fromName); // Pin awal
+    const endPin = stage.pins.find((p) => p.name === toName);     // Pin tujuan
+    if (!startPin || !endPin) return [];
+
+    const graph = buildRouteGraph();
+    const results = [];
+    const visited = new Set([startPin.id]); // Mencegah kembali ke pin yang sudah dikunjungi di jalur yang sama
+
+    function dfs(currId, edges, totalDur, totalCost) {
+        if (results.length >= 200) return; // Batas aman jumlah jalur yang ditelusuri
+        if (currId === endPin.id) {          // Sampai di tujuan: simpan salinan jalur
+            results.push({ edges: [...edges], totalDur, totalCost });
+            return;
+        }
+
+        const neighbors = graph.get(currId) || [];
+        neighbors.forEach((edge) => {
+            if (visited.has(edge.to)) return; // Lewati jika pin tujuan sudah ada di jalur aktif
+            visited.add(edge.to);
+            edges.push(edge);
+            dfs(edge.to, edges, totalDur + edge.durationH, totalCost + edge.cost); // Lanjut telusuri
+            edges.pop();            // Backtrack: keluarkan edge terakhir
+            visited.delete(edge.to); // Backtrack: lepas status kunjungan pin
+        });
+    }
+
+    dfs(startPin.id, [], 0, 0);
+
+    const sortKey = routeSortSelect ? routeSortSelect.value : "duration";
+    results.sort((a, b) => {
+        if (sortKey === "cost") {
+            return a.totalCost - b.totalCost || a.totalDuration - b.totalDuration; // Termurah dulu, lalu tercepat
+        }
+        return a.totalDuration - b.totalDuration || a.totalCost - b.totalCost;     // Tercepat dulu, lalu termurah
+    });
+
+    return results.slice(0, 10); // Ambil maksimal 10 rute terbaik
+}
+
+// Menampilkan daftar kartu rute di panel samping dan menyorot jalur aktif di canvas
+function renderRouteList(routes, fromName, toName) {
+    if (!routeResults) return;
+    routeResults.innerHTML = "";
+
+    if (routes.length === 0) { // Jika tidak ada jalur yang menghubungkan asal & tujuan
+        routeResults.innerHTML = `<p class="hint">No route found between selected pinpoints.</p>`;
+        stage.activeRouteConnectionIds = [];
+        render();
+        return;
+    }
+
+    // Otomatis sorot rute pertama (urutan terbaik) saat hasil ditampilkan
+    stage.activeRouteConnectionIds = routes[0].edges.map((e) => e.connectionId);
+    render();
+
+    routes.forEach((route, idx) => {
+        const card = document.createElement("article");
+        card.className = idx === 0 ? "result-card active" : "result-card";
+
+        // Saat kartu rute diklik, pindahkan status `.active` dan sorot jalur rute tersebut di canvas
+        card.addEventListener("click", () => {
+            routeResults.querySelectorAll(".result-card").forEach((el) => el.classList.remove("active"));
+            card.classList.add("active");
+            stage.activeRouteConnectionIds = route.edges.map((e) => e.connectionId);
+            render();
+        });
+
+        const title = document.createElement("p");
+        title.className = "result-title";
+        title.textContent = `Route ${idx + 1}: ${fromName} -> ${toName}`;
+
+        const meta = document.createElement("p");
+        meta.className = "result-meta";
+        meta.textContent = `Duration: ${formatDuration(route.totalDur)} | Total cost: ${formatRupiah(route.totalCost)}`;
+
+        const list = document.createElement("ol");
+        list.className = "steps";
+        route.edges.forEach((edge) => { // Rincian tiap segmen perjalanan
+            const pFrom = stage.pins.find((p) => p.id === edge.from);
+            const pTo = stage.pins.find((p) => p.id === edge.to);
+            const li = document.createElement("li");
+            li.textContent = `${pFrom ? pFrom.name : "?"} -> ${pTo ? pTo.name : "?"} (${edge.mode}, ${edge.distanceKm} km)`;
+            list.appendChild(li);
+        });
+
+        card.appendChild(title);
+        card.appendChild(meta);
+        card.appendChild(list);
+        routeResults.appendChild(card);
+    });
+}
+
+
+
+
 
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -539,8 +705,30 @@ function setupEvent(){
             closeConnetionModel();
         });
 
-        if (cancelConnectBtn) cancelConnectBtn.addEventListener("click", closeConnetionModel);
-if (closeConnectBtn) closeConnectBtn.addEventListener("click", closeConnetionModel);
+    }
+
+    if (cancelConnectBtn) cancelConnectBtn.addEventListener("click", closeConnetionModel);
+        if (closeConnectBtn) closeConnectBtn.addEventListener("click", closeConnetionModel);
+
+    [routeFromInput, routeToInput].forEach((input) => {
+    if (input) input.addEventListener("input", updateRouteValidation);
+    });
+
+    if (routeSortSelect) {
+        routeSortSelect.addEventListener("change", () => {
+            if (!routeSearcBtn || routeSearcBtn.disabled) return;
+            const fromName = routeFromInput.value.trim();
+            const toName = routeToInput.value.trim();
+            renderRouteList(computeRoutes(fromName, toName), fromName, toName);
+        });
+    }
+
+    if (routeSearcBtn) {
+        routeSearcBtn.addEventListener("click", () => {
+            const fromName = routeFromInput.value.trim();
+            const toName = routeToInput.value.trim();
+            renderRouteList(computeRoutes(fromName, toName), fromName, toName);
+        });
     }
 }
 
@@ -560,6 +748,7 @@ function init(){
         resizeCanavs();
         stage.pointer.canvasX = canvas.width / 2;
         stage.pointer.canvasY = canvas.height /2;
+        updateRouteValidation()
         render();
     })
 }
