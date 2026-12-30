@@ -5,6 +5,20 @@ const mapStage = document.getElementById("mapStage");
 const STROGE_KEY = "indonesia-map-planner-v1";
 const labelLayar = document.getElementById("labelLayer");
 
+const TRANSPORT = {
+    Train : {color :"#33E339" ,speed : 120 ,costPerKm : 500},
+    Bus: { color: "#A83BE8", speed: 80, costPerKm: 100 }, 
+    Airplane: { color: "#000000", speed: 800, costPerKm: 1000 }
+}
+
+const connectModal = document.getElementById("connectModal");
+const connectForm = document.getElementById("connectForm");
+const connectInfo = document.getElementById("connectInfo");
+const distanceInput = document.getElementById("distanceInput");
+const modelcoInput = document.getElementById("modeInput");
+const closeConnectBtn = document.getElementById("closeConnectBtn");
+const cancelConnectBtn = document.getElementById("cancelConnectBtn");
+
 const pinModal = document.getElementById("pinModal");
 const pinFrom = document.getElementById("pinForm");
 const pinNameInput = document.getElementById("pinNameInput");
@@ -35,6 +49,9 @@ const stage = {
     connection : [],
     peddingPinMapPos : null,
     connectFromPinId : null,
+    peddingConnectTargetId : null,
+    selectedConnectionId : null,
+    activeRouteConnectionIds : [],
 }
 
 
@@ -73,8 +90,9 @@ function render(){  //menggambar ulang peta
     const drawW = mapImage.width * stage.view.scale
     const drawH = mapImage.height * stage.view.scale;
 
-    ctx.drawImage(mapImage,stage.view.offsetX , stage.view.offsetY , drawW ,drawH);
     clamViewOffice()
+    ctx.drawImage(mapImage,stage.view.offsetX , stage.view.offsetY , drawW ,drawH);
+    drawConnection();
     darwPin();
     rendersLabel();
 }
@@ -108,6 +126,10 @@ function zoom(nextSlace , cursorX , cursorY){
     clamViewOffice();
     render();
 }
+
+
+
+///////////////////////////////////////////////////////////////////////////////
 
 
 //2
@@ -196,6 +218,14 @@ function rendersLabel(e){
         if(stage.connectFromPinId === pin.id){
             label.classList.add("connecting")
         };
+
+        label.addEventListener("click",(e)=>{
+            e.stopPropagation();
+            if(stage.connectFromPinId && stage.connectFromPinId !== pin.id){
+                openConnectModel(stage.connectFromPinId, pin.id)
+            }
+        });
+
         label.style.left = `${point.x + 12}px`;
         label.style.top = `${point.y - 40}px`;
 
@@ -210,7 +240,7 @@ function rendersLabel(e){
         connectButton.textContent = "<>";
         connectButton.addEventListener("click",(e)=>{
             e.stopPropagation();
-
+            stratConmection(pin.id);
         });
 
         const deleteButton = document.createElement("button");
@@ -261,9 +291,143 @@ function deletePin(pinId){
 }
 
 
+///////////////////////////////////////////////////////////////////////////////////
+
+//3
+
+function pairKey(a,b){
+    return [a,b].sort().join("::");
+}
+
+function buildingConnetionGroup(){
+    const ground = new Map();
+
+    stage.connection.forEach((con)=>{
+        const key = pairKey(con.fromPinId , con.toPinId);
+        if(!ground.has(key)) ground.set(key, []);
+        ground.get(key).push(con)
+    });
+
+    ground.forEach((list)=>{
+        list.sort((a,b)=>a.mode.localeCompare(b.mode));
+    });
+
+    return ground;
+}
+
+function getOffsetInfo(groupSize , index ,gapPx =10){
+    const center = (groupSize -1) /2;
+    const offsetPx = (index - center) * gapPx;
+    return {offsetPx};
+}
+
+//membuat gambar connect
+function drawConnection(){
+    const ground = buildingConnetionGroup();
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "12px Segoe UI";
+
+    stage.connection.forEach((con)=>{
+        const score = stage.pins.find((p)=>p.id === con.fromPinId);
+        const target = stage.pins.find((p)=>p.id === con.toPinId);
+        if(!score || !target)return;
+
+        const transport = TRANSPORT[con.mode] || TRANSPORT.Train;
+        const start = mapToScreen(score.x ,score.y);
+        const end = mapToScreen(target.x ,target.y);
+
+        const key = pairKey(con.fromPinId,con.toPinId);
+        const group = ground.get(key) || [con];
+        const index = group.findIndex((item)=>item.id === con.id);
+        const {offsetPx} = getOffsetInfo(group.length ,index);
+
+        const dx = end.x - start.x;
+        const dy = (end.y - 16) - (start.y -16);
+        const lenght = Math.hypot(dx,dy) || 1;
+        const nx = -dy / lenght;
+        const ny = dx / lenght;
+
+        const sx = start.x + nx * offsetPx;
+        const sy = start.y -16 + ny * offsetPx;
+        const ex = end.x + nx * offsetPx;
+        const ey = end.y - 16 + ny * offsetPx;
+
+        ctx.lineWidth = con.id === stage.selectedConnectionId ? 4 : 2.5;
+        ctx.strokeStyle = transport.color;
+        ctx.beginPath();
+        ctx.moveTo(sx,sy);
+        ctx.lineTo(ex,ey);
+        ctx.stroke();
+
+        const midX = (sx + ex) /2;
+        const midY = (sy + ey) /2;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.fillRect(midX - 26,midY -9,52,18);
+        ctx.strokeStyle = transport.color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(midX - 26,midY -9,52,18);
+        ctx.fillStyle = transport.color;
+        ctx.fillText(`${con.distanceKm}`, midX, midY);
+    });
+    ctx.restore();
+}
+
+
+//
+function stratConmection(pinId){
+    stage.connectFromPinId = pinId;
+    stage.selectedConnectionId = null;
+    rendersLabel();
+}
+function addConection(fromPinId,toPinId,mode,distanceKm){
+    const key = pairKey(fromPinId,toPinId);
+    const exiting = stage.connection.find((con)=>{
+        return pairKey(con.fromPinId ,con.toPinId) === key && con.mode === mode;
+    });
+    if(exiting){
+        exiting.distanceKm = distanceKm;
+    }else{
+        stage.connection.push({
+            id : uid("link"),
+            fromPinId,
+            toPinId,
+            mode,
+            distanceKm
+        });
+    }
+    saveState();
+    render();
+}
+function openConnectModel(fromPinId,toPinId){
+    const fromPin = stage.pins.find((pin)=>pin.id === fromPinId);
+    const toPin = stage.pins.find((pin)=>pin.id === toPinId);
+
+    stage.peddingConnectTargetId = toPinId;
+    if(connectInfo) connectInfo.textContent =`${fromPin.name}->${toPin.name}`;
+    if(distanceInput) distanceInput.value = "";
+    if(modelcoInput) modelcoInput.value = "Train";
+    if(connectModal) connectModal.classList.remove("hidden");
+    if(distanceInput) distanceInput.focus();
+}
+
+//close
+function closeConnetionModel(){
+    if(connectModal) connectModal.classList.add("hidden");
+    stage.peddingConnectTargetId = null;
+    stage.connectFromPinId = null;
+    rendersLabel();
+}
 
 
 
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////
 function setupEvent(){
     window.addEventListener("resize",resizeCanavs);
 
@@ -339,6 +503,20 @@ function setupEvent(){
     };
     if(closePinBtn){
         closePinBtn.addEventListener("click",closeBtn)
+    }
+
+    if(connectForm){
+        connectForm.addEventListener("submit",(e)=>{
+            e.preventDefault();
+            const distanceKm = Number(distanceInput.value);
+            if(!Number.isFinite(distanceKm) || distanceKm <=0)return;
+            if(!stage.connectFromPinId || !stage.peddingConnectTargetId) return;
+            addConection(stage.connectFromPinId,stage.peddingConnectTargetId, modelcoInput.value ,distanceKm);
+            closeConnetionModel();
+        });
+
+        if (cancelConnectBtn) cancelConnectBtn.addEventListener("click", closeConnetionModel);
+if (closeConnectBtn) closeConnectBtn.addEventListener("click", closeConnetionModel);
     }
 }
 
